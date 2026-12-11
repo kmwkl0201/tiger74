@@ -216,7 +216,7 @@ async function apiGet(){const r=await fetch(API_URL+(API_URL.indexOf('?')<0?'?':
 async function apiPost(body){const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});return r.json()}
 function lockNow(){lsSet('tiger74.pin',null);editPin='';pinOk=false;role='';RO=storeMode==='shared';render()}
 function persist(kind,id,obj){
-  if(RO){setStatus('보기 전용입니다');return}
+  if(RO){setStatus('읽기전용');return}
   if(storeMode!=='shared'){saveLocal();return}
   const k=kind+'/'+id;
   clearTimeout(timers[k]);
@@ -259,7 +259,7 @@ async function initStore(){
   if(saved&&!loadFailed){try{const r=await apiPost({action:'check',pin:saved});if(r&&r.ok){editPin=saved;pinOk=true;role=r.role}}catch(e){}}
   RO=!pinOk;
   if(RO&&S.tab==='input')S.tab='result';
-  setStatus(loadFailed?'서버 연결 실패':RO?'보기 전용':'편집 모드');
+  setStatus(loadFailed?'서버 연결 실패':RO?'읽기전용':'편집 모드');
   render();
   const poll=async()=>{
     if(document.hidden||Object.keys(timers).length)return;
@@ -960,7 +960,7 @@ document.getElementById('sheet').addEventListener('click',e=>{const b=e.target.c
 document.getElementById('sheet').addEventListener('input',e=>{const d=e.target.dataset;if(d&&(d.h!==undefined||d.hp!==undefined))updateHsum()});
 
 function act(a,b){
-  if(RO&&!RO_BTN.includes(a)){setStatus('보기 전용입니다');return}
+  if(RO&&!RO_BTN.includes(a)){setStatus('읽기전용');return}
   try{act0(a,b)}catch(err){
     console.error(err);
     openModal('<h2>처리하지 못했습니다</h2><p>'+esc(err&&err.message?err.message:'다시 시도해 주세요.')+'</p><div class="row"><button class="btn" data-act="close">닫기</button></div>');
@@ -1054,7 +1054,7 @@ function act0(a,b){
     case 'newev':newEvModal();break;
     case 'pinopen':pinOpenModal();break;
     case 'pinok':pinCheck();break;
-    case 'pinlock':lockNow();setStatus('잠겼습니다');break;
+    case 'pinlock':lockNow();setStatus('읽기전용');break;
     case 'pinset':pwModal('편집 PIN 변경','새 편집 PIN을 정하세요(숫자 4~12자리). 이전 PIN을 쓰던 사람은 다시 입력해야 합니다.',[['pAdm','관리자 PIN'],['pNew','새 편집 PIN'],['pNew2','한 번 더']],'pinsaveE');break;
     case 'adminset':pwModal('관리자 PIN 변경','관리자 PIN은 편집 PIN을 바꿀 때만 쓰는 본인용 번호입니다.',[['pAdm','현재 관리자 PIN'],['pNew','새 관리자 PIN'],['pNew2','한 번 더']],'pinsaveA');break;
     case 'pinsaveE':pinChange('edit');break;
