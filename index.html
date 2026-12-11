@@ -741,6 +741,67 @@ function mergePlayers(rows){
 
 function readText(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result||''));r.onerror=()=>rej(new Error('파일을 읽을 수 없습니다'));r.readAsText(f,'utf-8')})}
 function numOrNull(v){if(v===null||v===undefined||v==='')return null;const x=Number(v);return isFinite(x)?x:null}
+function histPreview(out,fname){
+  const members=(Array.isArray(out.members)?out.members:[]).filter(m=>m&&m.name&&String(m.name).trim());
+  const events=(Array.isArray(out.events)?out.events:[]).filter(e=>e&&/^\d{4}-\d{2}(-\d)?$/.test(String(e.month||e.id||'')));
+  if(!members.length&&!events.length)throw new Error('회원이나 대회 기록이 들어 있지 않은 파일입니다.');
+  const warn=[];
+  const mnames=new Set(members.map(m=>String(m.name).trim()));
+  const evs=events.map(e=>{
+    const id=String(e.month||e.id);
+    const ps=(Array.isArray(e.players)?e.players:[]).filter(p=>p&&p.name&&String(p.name).trim()).map(p=>({name:String(p.name).trim(),gross:numOrNull(p.gross)}));
+    ps.forEach(p=>{
+      if(p.gross!=null&&(p.gross<40||p.gross>200))warn.push(id+' '+p.name+': 타수 '+p.gross+'는 확인이 필요합니다');
+      if(!mnames.has(p.name)&&!memberByName(p.name))warn.push(id+' '+p.name+': 회원 목록에 없어 새 회원으로 추가됩니다');
+    });
+    const win={};Object.entries(e.winners||{}).forEach(([k,v])=>{if(AWN[k]&&v)win[k]=String(v).trim()});
+    Object.entries(win).forEach(([k,v])=>{if(!ps.find(p=>p.name===v))warn.push(id+' '+AWN[k]+' '+v+': 그 달 참가자에 없습니다')});
+    const exists=S.events[id]&&(S.events[id].players||[]).length>0;
+    if(exists)warn.push(id+': 이미 입력된 대회라 건너뜁니다');
+    return {id,course:e.course||'',date:e.date||'',players:ps,winners:win,skip:!!exists};
+  });
+  const newM=members.filter(m=>!memberByName(String(m.name).trim())).length;
+  S.hv={members,events:evs};
+  const nm=evs.filter(e=>!e.skip).length;
+  openModal(`<h2>지난 기록 불러오기</h2><p class="note">${esc(fname)} · 회원 ${members.length}명(새 회원 ${newM}명) · 대회 ${evs.length}건</p>
+    ${warn.length?`<div class="banner">${warn.slice(0,12).map(esc).join('<br>')}${warn.length>12?'<br>외 '+(warn.length-12)+'건':''}</div>`:''}
+    <div class="tw"><table><thead><tr><th>대회</th><th>참가</th><th>우승</th><th>메달</th><th></th></tr></thead><tbody>
+    ${evs.map(e=>`<tr><td><b>${esc(e.id)}</b></td><td>${e.players.length}명</td><td>${esc(e.winners.win||'-')}</td><td>${esc(e.winners.medal||'-')}</td><td>${e.skip?'<span class="tag warn">건너뜀</span>':''}</td></tr>`).join('')}
+    </tbody></table></div>
+    <p class="note">회원은 이름이 같으면 핸디만 갱신하고, 새 이름은 추가합니다. 대회는 확정된 상태로 들어가 올해 수상 횟수에 바로 반영됩니다.</p>
+    <div class="row" style="margin-top:12px"><button class="btn primary" data-act="histok">불러오기 적용</button><button class="btn" data-act="close">취소</button></div>`);
+}
+function histApply(){
+  const h=S.hv;if(!h)return;
+  let addM=0,updM=0,addE=0;
+  h.members.forEach(m=>{
+    const name=String(m.name).trim(),hcp=numOrNull(m.hcp),g=m.g==='F'?'F':(m.g==='M'?'M':null);
+    const f=memberByName(name);
+    if(f){const o=f[1];if(hcp!=null)o.hcp=hcp;if(g)o.g=g;S.members[f[0]]=o;persist('members',f[0],o);updM++}
+    else{const id=uid();S.members[id]={name,g:g||'M',hcp:hcp==null?0:hcp};persist('members',id,S.members[id]);addM++}
+  });
+  h.events.forEach(e=>{
+    if(e.skip)return;
+    const ev=newEv(e.id);ev.date=e.date||'';ev.course=e.course||'';
+    e.players.forEach(p=>{
+      let f=memberByName(p.name),mid;
+      if(f)mid=f[0];else{mid=uid();S.members[mid]={name:p.name,g:'M',hcp:0};persist('members',mid,S.members[mid]);addM++;f=[mid,S.members[mid]]}
+      const m=f[1];
+      ev.players.push({mid,name:p.name,g:m.g||'M',hcp:m.hcp||0,gross:p.gross==null?'':p.gross,b:'',p:'',bo:'',d:'',holes:null,grp:nextGroup(ev)});
+    });
+    const rows=[];
+    Object.entries(e.winners).forEach(([k,nm])=>{
+      const pl=ev.players.find(p=>p.name===nm);if(!pl)return;
+      ev.sel[k]=pl.mid;
+      const gr=n(pl.gross);
+      rows.push({key:k,mid:pl.mid,name:pl.name,text:k==='win'?'네트 '+(gr-n(pl.hcp)):k==='medal'?gr+'타':'기록'});
+    });
+    ev.final={at:new Date().toISOString(),rows,imported:true};
+    S.events[e.id]=ev;persist('events',e.id,ev);addE++;
+  });
+  S.hv=null;closeModal();render();
+  setStatus('불러왔습니다 (새 회원 '+addM+'명, 핸디 갱신 '+updM+'명, 대회 '+addE+'건)');
+}
 async function fileImport(files){
   try{
     const f=files[0];
@@ -748,6 +809,7 @@ async function fileImport(files){
     const i=t.indexOf('{'),j=t.lastIndexOf('}');
     if(i<0||j<i)throw new Error('점수 파일 형식이 아닙니다. Claude 대화에서 받은 파일을 올려 주세요.');
     let out;try{out=JSON.parse(t.slice(i,j+1))}catch(e){throw new Error('파일 내용을 해석하지 못했습니다. 파일이 잘렸거나 수정되었을 수 있습니다.')}
+    if(out&&out.kind==='history'){histPreview(out,f.name);return}
     if(!out||!Array.isArray(out.players))throw new Error('선수 기록이 들어 있지 않은 파일입니다.');
     const ev=E();
     const cp=Array.isArray(out.coursePars)&&out.coursePars.length===18&&out.coursePars.every(x=>Number(x)>=3&&Number(x)<=6)?out.coursePars.map(Number):ev.pars;
@@ -1038,6 +1100,7 @@ function act0(a,b){
     case 'photo':{
       const inp=document.createElement('input');inp.type='file';inp.accept='.json,.txt,application/json,text/plain';
       inp.onchange=()=>{if(inp.files&&inp.files.length)fileImport([...inp.files])};inp.click();break}
+    case 'histok':histApply();break
     case 'pvok':{
       if(!S.pv)break;const pv=S.pv;
       if(pv.pars&&pv.pars.length===18)ev().pars=pv.pars.map(Number);
