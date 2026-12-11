@@ -42,6 +42,10 @@ header{background:var(--green);color:#fff;padding:18px 16px 0}
 h1{font-family:var(--display);font-weight:400;font-size:26px;margin:0;letter-spacing:.5px;text-wrap:balance}
 h1 small{display:block;font-family:var(--body);font-size:13px;font-weight:500;opacity:.85;letter-spacing:0}
 #status{font-size:12px;opacity:.9;padding-bottom:6px}
+.hr{display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;align-self:stretch;gap:4px;text-align:right}
+#hbtn button{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.55);border-radius:8px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer}
+#hbtn button:hover{background:rgba(255,255,255,.28)}
+h1#home{cursor:pointer;-webkit-tap-highlight-color:transparent}
 nav{max-width:1040px;margin:12px auto 0;display:flex;gap:2px;overflow-x:auto}
 nav button{background:transparent;border:0;color:#fff;opacity:.75;padding:10px 14px;cursor:pointer;border-radius:8px 8px 0 0;white-space:nowrap;font-weight:500}
 nav button[aria-selected="true"]{background:var(--bg);color:var(--green);opacity:1;font-weight:700}
@@ -154,8 +158,8 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <body>
 <header>
   <div class="head">
-    <h1>74타이거10년지기<small>월례 단체라운딩 시상</small></h1>
-    <div id="status" aria-live="polite"></div>
+    <h1 id="home" role="button" tabindex="0" title="첫 화면으로">74타이거10년지기<small>월례 단체라운딩 시상</small></h1>
+    <div class="hr"><div id="hbtn"></div><div id="status" aria-live="polite"></div></div>
   </div>
   <nav id="tabs" role="tablist"></nav>
 </header>
@@ -268,8 +272,12 @@ async function initStore(){
 function authBar(){
   if(storeMode!=='shared')return '';
   if(loadFailed)return '<div class="banner">서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요. 저장되지 않으므로 입력은 막아 두었습니다.</div>';
-  if(RO)return '<div class="banner">보기 전용입니다. 점수 입력과 수정은 편집 PIN을 입력해야 할 수 있습니다. <button class="btn small" data-act="pinopen">PIN 입력</button></div>';
-  return '<div class="banner">편집 모드입니다. 끝나면 잠가 두세요. <button class="btn small" data-act="pinlock">잠그기</button></div>';
+  return '';
+}
+function headBtn(){
+  const h=document.getElementById('hbtn');if(!h)return;
+  if(storeMode!=='shared'||loadFailed){h.innerHTML='';return}
+  h.innerHTML=RO?'<button type="button" data-act="pinopen">PIN 입력</button>':'<button type="button" data-act="pinlock">잠그기</button>';
 }
 function pinOpenModal(){
   openModal('<h2>편집 PIN</h2><p class="note">운영진에게 받은 PIN을 입력하면 점수 입력과 수정을 할 수 있습니다.</p><div class="row"><label>PIN<input id="pinIn" type="password" inputmode="numeric" autocomplete="off" maxlength="12" style="width:150px"></label></div><div id="pinMsg" class="note"></div><div class="row"><button class="btn primary" data-act="pinok">확인</button><button class="btn" data-act="close">닫기</button></div>');
@@ -513,6 +521,7 @@ function render(){
 function render0(){
   renderTabs();
   document.getElementById('roster').innerHTML=Object.values(S.members).sort((a,b)=>a.name.localeCompare(b.name,'ko')).map(m=>`<option value="${esc(m.name)}"></option>`).join('');
+  headBtn();
   app.innerHTML=authBar()+({input:viewInput,result:viewResult,records:viewRecords,members:viewMembers,settings:viewSettings})[S.tab]();
   applyRO();
 }
@@ -864,6 +873,9 @@ function textModal(title,text,editable,okAct){
 }
 
 /* ---------- 이벤트 ---------- */
+document.getElementById('hbtn').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)act(b.dataset.act,b)});
+function goHome(){S.month=ym(new Date());S.year=new Date().getFullYear();S.tab=RO?'result':'input';S.q='';closeModal();render();window.scrollTo(0,0)}
+(function(){const h=document.getElementById('home');h.addEventListener('click',goHome);h.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();goHome()}})})();
 document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){S.tab=b.dataset.tab;render()}});
 
 app.addEventListener('input',e=>{

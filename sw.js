@@ -1,5 +1,5 @@
 // 74타이거 서비스 워커: 앱 화면만 캐시하고, 데이터(Apps Script) 요청은 항상 네트워크로 보낸다.
-var CACHE_NAME = "tiger74-v2";
+var CACHE_NAME = "tiger74-v3";
 var APP_SHELL = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", function (event) {
