@@ -563,6 +563,7 @@ function viewInput(){
   <div class="card">
     <div class="row" style="margin-bottom:10px">
       <button class="btn primary" data-act="addrow" ${dis}>참가자 추가</button>
+      ${storeMode==='shared'?`<button class="btn tiger" data-act="photoai" ${dis}>스코어카드 사진으로 입력</button>`:''}
       <button class="btn tiger" data-act="photo" ${dis}>점수 파일 불러오기</button>
       <button class="btn" data-act="paste" ${dis}>표 붙여넣기</button>
       
@@ -746,6 +747,57 @@ function mergePlayers(rows){
     if(r.holes){p.holes=r.holes}
   });
   touch();return {added,updated};
+}
+
+async function shrink(file,max=1800){
+  return new Promise((res,rej)=>{
+    const img=new Image(),url=URL.createObjectURL(file);
+    img.onload=()=>{const r=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*r);c.height=Math.round(img.height*r);c.getContext('2d').drawImage(img,0,0,c.width,c.height);c.toBlob(b=>{URL.revokeObjectURL(url);b?res(b):rej(new Error('이미지 변환 실패'))},'image/jpeg',0.85)};
+    img.onerror=()=>rej(new Error('이미지를 열 수 없습니다'));img.src=url;
+  });
+}
+
+function blobToB64(b){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=()=>rej(new Error('이미지를 읽을 수 없습니다'));r.readAsDataURL(b)})}
+async function visionJson(prompt,blobs){
+  const images=[];for(const b of blobs)images.push({media_type:'image/jpeg',data:await blobToB64(b)});
+  let r;
+  try{r=await apiPost({action:'ocr',pin:editPin,prompt,images})}catch(e){throw new Error('서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.')}
+  if(!r||!r.ok){
+    const er=(r&&r.error)||'';
+    if(er==='pin'){lockNow();throw new Error('PIN이 바뀌어 잠겼습니다. PIN을 다시 입력해 주세요.')}
+    if(er==='nokey')throw new Error('사진 읽기용 키가 아직 설정되지 않았습니다. 앱 관리자(대표)에게 알려 주세요.');
+    throw new Error('사진을 읽는 중 서버 오류가 났습니다. 잠시 뒤 다시 시도해 주세요. ('+er+')');
+  }
+  const t=String(r.text||''),i=t.indexOf('{'),j=t.lastIndexOf('}');
+  if(i<0||j<i)throw new Error('사진에서 기록을 찾지 못했습니다. 더 선명하게 찍어 주세요.');
+  try{return JSON.parse(t.slice(i,j+1))}catch(e){throw new Error('읽은 결과를 해석하지 못했습니다. 다시 시도해 주세요.')}
+}
+async function photoImport(files){
+  openModal(`<h2>스코어카드 읽는 중</h2><p class="note">사진 ${files.length}장을 읽고 있습니다. 잠시만 기다려 주세요.</p>`);
+  try{
+    if(storeMode!=='shared')throw new Error('서버에 연결된 화면에서만 사진 읽기를 쓸 수 있습니다.');
+    const blobs=[];for(const f of files)blobs.push(await shrink(f));
+    const prompt='첨부된 이미지는 골프 대회 스코어카드 또는 집계표입니다. 보이는 모든 선수의 기록을 읽어 JSON으로만 답하세요. 형식: {"coursePars":[18개 숫자 또는 null],"players":[{"name":"이름","holes":[18개 숫자 또는 null],"gross":총타수 또는 null,"birdies":숫자 또는 null,"parCount":숫자 또는 null,"bogeys":숫자 또는 null,"doubles":더블보기 이상 개수 또는 null}]}. 읽을 수 없는 값은 null로 두고 추측하지 마세요. 여러 장이면 같은 선수를 하나로 합치세요. 버디는 파보다 1타 이상 적은 홀, 더블은 파보다 2타 이상 많은 홀입니다.';
+    const out=await visionJson(prompt,blobs);
+    const ev=E();
+    const cp=Array.isArray(out.coursePars)&&out.coursePars.length===18&&out.coursePars.every(x=>x>0)?out.coursePars:ev.pars;
+    const rows=(out.players||[]).filter(x=>x&&x.name).map(x=>{
+      const r={name:String(x.name).trim()};
+      const hv=Array.isArray(x.holes)&&x.holes.length===18&&x.holes.every(v=>v>0)?x.holes.map(Number):null;
+      if(hv){const c=countsFromHoles(hv,cp);r.holes=hv;r.gross=hv.reduce((a,b)=>a+b,0);r.b=c.b;r.p=c.p;r.bo=c.bo;r.d=c.d}
+      else{r.gross=x.gross;r.b=x.birdies;r.p=x.parCount;r.bo=x.bogeys;r.d=x.doubles}
+      return r;
+    });
+    if(!rows.length)throw new Error('선수 기록을 찾지 못했습니다. 사진이 선명한지 확인해 주세요.');
+    S.pv={rows,pars:cp};
+    openModal(`<h2>읽은 결과 확인</h2><p class="note">틀린 값은 적용 후 입력 표에서 고칠 수 있습니다.</p>
+      <div class="tw"><table><thead><tr><th>이름</th><th>타수</th><th>버디</th><th>파</th><th>보기</th><th>더블+</th><th></th></tr></thead><tbody>
+      ${rows.map(r=>`<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.gross==null?'-':r.gross)}</td><td>${esc(r.b==null?'-':r.b)}</td><td>${esc(r.p==null?'-':r.p)}</td><td>${esc(r.bo==null?'-':r.bo)}</td><td>${esc(r.d==null?'-':r.d)}</td><td>${memberByName(r.name)?'':'<span class="tag warn">새 회원</span>'}</td></tr>`).join('')}
+      </tbody></table></div>
+      <div class="row" style="margin-top:12px"><button class="btn primary" data-act="pvok">입력 표에 적용</button><button class="btn" data-act="close">취소</button></div>`);
+  }catch(e){
+    openModal(`<h2>사진을 읽지 못했습니다</h2><p>${esc(e&&e.message?e.message:'다시 시도해 주세요.')}</p><div class="row"><button class="btn" data-act="close">닫기</button></div>`);
+  }
 }
 
 function readText(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result||''));r.onerror=()=>rej(new Error('파일을 읽을 수 없습니다'));r.readAsText(f,'utf-8')})}
@@ -1112,6 +1164,9 @@ function act0(a,b){
     case 'photo':{
       const inp=document.createElement('input');inp.type='file';inp.accept='.json,.txt,application/json,text/plain';
       inp.onchange=()=>{if(inp.files&&inp.files.length)fileImport([...inp.files])};inp.click();break}
+    case 'photoai':{
+      const inp=document.createElement('input');inp.type='file';inp.accept='image/*';inp.multiple=true;
+      inp.onchange=()=>{if(inp.files&&inp.files.length)photoImport([...inp.files])};inp.click();break}
     case 'histok':histApply();break
     case 'pvok':{
       if(!S.pv)break;const pv=S.pv;
