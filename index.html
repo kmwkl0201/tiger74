@@ -768,16 +768,36 @@ async function visionJson(prompt,blobs){
     if(er==='nokey')throw new Error('사진 읽기용 키가 아직 설정되지 않았습니다. 앱 관리자(대표)에게 알려 주세요.');
     throw new Error('사진을 읽는 중 서버 오류가 났습니다. 잠시 뒤 다시 시도해 주세요. ('+er+')');
   }
-  const t=String(r.text||''),i=t.indexOf('{'),j=t.lastIndexOf('}');
-  if(i<0||j<i)throw new Error('사진에서 기록을 찾지 못했습니다. 더 선명하게 찍어 주세요.');
-  try{return JSON.parse(t.slice(i,j+1))}catch(e){throw new Error('읽은 결과를 해석하지 못했습니다. 다시 시도해 주세요.')}
+  const t=String(r.text||'');
+  if(t.indexOf('{')<0){const e=new Error('사진에서 기록을 찾지 못했습니다. 더 선명하게 찍어 주세요.');e.raw=t;throw e}
+  const out=parseLoose(t);
+  if(!out){const e=new Error('읽은 결과를 해석하지 못했습니다. 다시 시도해 주세요.');e.raw=t;throw e}
+  return out;
+}
+function parseLoose(t){
+  t=String(t).replace(/```(?:json)?/gi,'');
+  const i=t.indexOf('{');if(i<0)return null;
+  const s=t.slice(i);
+  const fix=x=>x.replace(/,\s*([}\]])/g,'$1');
+  const j=s.lastIndexOf('}');
+  if(j>0){try{return JSON.parse(fix(s.slice(0,j+1)))}catch(e){}}
+  // 응답이 중간에 끊긴 경우: 마지막으로 완성된 선수까지만 살려서 닫는다
+  let k=j;
+  for(let n=0;n<60&&k>0;n++){
+    const head=fix(s.slice(0,k+1));
+    for(const tail of [']}','}]}']){
+      try{const o=JSON.parse(head+tail);if(o&&Array.isArray(o.players)&&o.players.length){o.__partial=true;return o}}catch(e){}
+    }
+    k=s.lastIndexOf('}',k-1);
+  }
+  return null;
 }
 async function photoImport(files){
   openModal(`<h2>스코어카드 읽는 중</h2><p class="note">사진 ${files.length}장을 읽고 있습니다. 잠시만 기다려 주세요.</p>`);
   try{
     if(storeMode!=='shared')throw new Error('서버에 연결된 화면에서만 사진 읽기를 쓸 수 있습니다.');
     const blobs=[];for(const f of files)blobs.push(await shrink(f));
-    const prompt='첨부된 이미지는 골프 대회 스코어카드 또는 집계표입니다. 보이는 모든 선수의 기록을 읽어 JSON으로만 답하세요. 형식: {"coursePars":[18개 숫자 또는 null],"players":[{"name":"이름","holes":[18개 숫자 또는 null],"gross":총타수 또는 null,"birdies":숫자 또는 null,"parCount":숫자 또는 null,"bogeys":숫자 또는 null,"doubles":더블보기 이상 개수 또는 null}]}. 읽을 수 없는 값은 null로 두고 추측하지 마세요. 여러 장이면 같은 선수를 하나로 합치세요. 버디는 파보다 1타 이상 적은 홀, 더블은 파보다 2타 이상 많은 홀입니다.';
+    const prompt='첨부된 이미지는 골프 대회 스코어카드 또는 집계표입니다. 보이는 모든 선수의 기록을 읽어 JSON으로만 답하세요. 형식: {"coursePars":[18개 숫자 또는 null],"players":[{"name":"이름","holes":[18개 숫자 또는 null],"gross":총타수 또는 null,"birdies":숫자 또는 null,"parCount":숫자 또는 null,"bogeys":숫자 또는 null,"doubles":더블보기 이상 개수 또는 null}]}. 읽을 수 없는 값은 null로 두고 추측하지 마세요. 여러 장이면 같은 선수를 하나로 합치세요. 버디는 파보다 1타 이상 적은 홀, 더블은 파보다 2타 이상 많은 홀입니다. 홀별 점수(holes)를 모두 읽을 수 있으면 birdies, parCount, bogeys, doubles는 생략하세요. 표에 OUT, IN, 합계, 네트, 순위 같은 열이 있어도 holes에는 1번부터 18번 홀 점수만 넣으세요. 코드블록이나 설명 없이 공백과 줄바꿈이 없는 한 줄 JSON으로만 답하세요.';
     const out=await visionJson(prompt,blobs);
     const ev=E();
     const cp=Array.isArray(out.coursePars)&&out.coursePars.length===18&&out.coursePars.every(x=>x>0)?out.coursePars:ev.pars;
@@ -790,13 +810,13 @@ async function photoImport(files){
     });
     if(!rows.length)throw new Error('선수 기록을 찾지 못했습니다. 사진이 선명한지 확인해 주세요.');
     S.pv={rows,pars:cp};
-    openModal(`<h2>읽은 결과 확인</h2><p class="note">틀린 값은 적용 후 입력 표에서 고칠 수 있습니다.</p>
+    openModal(`<h2>읽은 결과 확인</h2><p class="note">틀린 값은 적용 후 입력 표에서 고칠 수 있습니다.</p>${out.__partial?'<p class="note" style="color:#b45309">응답이 중간에 끊겨 일부 선수만 읽혔을 수 있습니다. 선수 수를 확인하고, 빠진 선수는 사진을 나누어 다시 올려 주세요.</p>':''}
       <div class="tw"><table><thead><tr><th>이름</th><th>타수</th><th>버디</th><th>파</th><th>보기</th><th>더블+</th><th></th></tr></thead><tbody>
       ${rows.map(r=>`<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.gross==null?'-':r.gross)}</td><td>${esc(r.b==null?'-':r.b)}</td><td>${esc(r.p==null?'-':r.p)}</td><td>${esc(r.bo==null?'-':r.bo)}</td><td>${esc(r.d==null?'-':r.d)}</td><td>${memberByName(r.name)?'':'<span class="tag warn">새 회원</span>'}</td></tr>`).join('')}
       </tbody></table></div>
       <div class="row" style="margin-top:12px"><button class="btn primary" data-act="pvok">입력 표에 적용</button><button class="btn" data-act="close">취소</button></div>`);
   }catch(e){
-    openModal(`<h2>사진을 읽지 못했습니다</h2><p>${esc(e&&e.message?e.message:'다시 시도해 주세요.')}</p><div class="row"><button class="btn" data-act="close">닫기</button></div>`);
+    openModal(`<h2>사진을 읽지 못했습니다</h2><p>${esc(e&&e.message?e.message:'다시 시도해 주세요.')}</p>${e&&e.raw?'<p class="note" style="word-break:break-all">AI 응답 앞부분: '+esc(String(e.raw).replace(/\s+/g,' ').slice(0,160))+'</p>':''}<div class="row"><button class="btn" data-act="close">닫기</button></div>`);
   }
 }
 
