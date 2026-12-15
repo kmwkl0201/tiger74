@@ -174,6 +174,8 @@ const DEFAULT_PARS=[4,4,3,5,4,3,4,4,5, 4,4,3,5,4,3,4,4,5];
 const n=v=>{const x=parseFloat(v);return isFinite(x)?x:0};
 const g=p=>n(p.gross);
 const net=p=>n(p.gross)-n(p.hcp);
+/* 핸디 기준타수 = 코스 파 + 핸디. 행운상은 (타수 − 기준타수) 로 비교한다. 예) 파72, 핸디18, 타수102 → +12 */
+const luckOver=p=>{const ev=E();const par=parsOf(ev,p).reduce((a,b)=>a+n(b),0);return net(p)-par};
 const AW=[
  {key:'win',name:'우승',kind:'auto',rule:'네트(타수−핸디) 최저',val:net,dir:1,tie:g,fmt:v=>'네트 '+v},
  {key:'medal',name:'메달리스트',kind:'auto',rule:'그로스(타수) 최저',val:g,dir:1,tie:net,fmt:v=>v+'타'},
@@ -186,8 +188,8 @@ const AW=[
  {key:'long_m',name:'롱기스트 (남)',gender:'M',kind:'auto',rule:'가장 먼 드라이브 거리',val:p=>n(p.long),dir:-1,tie:g,min:0.01,fmt:v=>'롱기 '+v+'m'},
  {key:'long_f',name:'롱기스트 (여)',gender:'F',kind:'auto',rule:'가장 먼 드라이브 거리',val:p=>n(p.long),dir:-1,tie:g,min:0.01,fmt:v=>'롱기 '+v+'m'},
  {key:'lucky',name:'행운상',kind:'auto',
-  rule:'핸디 대비 최타수',
-  val:p=>S.settings.lucky==='close'?Math.abs(net(p)):net(p),
+  rule:'핸디 기준타수(코스 파+핸디) 대비 최타수',
+  val:p=>S.settings.lucky==='close'?Math.abs(luckOver(p)):luckOver(p),
   get dir(){return S.settings.lucky==='close'?1:-1},
   tie:g,fmt:v=>S.settings.lucky==='close'?'핸디와 '+v+'타 차이':'핸디보다 '+(v>=0?'+':'')+v}
 ];
