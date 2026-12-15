@@ -300,7 +300,7 @@ function pwModal(title,note,fields,act){
 }
 async function pinChange(kind){
   const val=id=>((document.getElementById(id)||{}).value||'').trim(),m=document.getElementById('pinMsg');
-  const adm=val('pAdm'),n1=val('pNew'),n2=val('pNew2');
+  const adm=role==='admin'?editPin:val('pAdm'),n1=val('pNew'),n2=val('pNew2');
   if(!/^\d{4,12}$/.test(n1)){m.textContent='새 PIN은 숫자 4~12자리여야 합니다.';return}
   if(n1!==n2){m.textContent='새 PIN이 서로 다릅니다.';return}
   m.textContent='저장 중…';
@@ -314,8 +314,8 @@ async function pinChange(kind){
   }catch(e){m.textContent='서버에 연결하지 못했습니다.'}
 }
 function pinCard(){
-  if(storeMode!=='shared'||RO)return '';
-  return `<div class="card"><h3 style="margin-top:0">PIN 관리</h3><p class="note">편집 PIN은 점수 입력과 수정을 할 사람에게 알려 주는 번호입니다. 바꾸려면 관리자 PIN이 필요합니다. 관리자 PIN은 본인만 아세요.</p><div class="row"><button class="btn small" data-act="pinset">편집 PIN 변경</button><button class="btn small" data-act="adminset">관리자 PIN 변경</button></div></div>`;
+  if(storeMode!=='shared'||RO||role!=='admin')return '';
+  return `<div class="card"><h3 style="margin-top:0">PIN 관리 (마스터 전용)</h3><p class="note">지금 마스터 PIN으로 들어와 있어서 운영진 PIN을 바로 바꿀 수 있습니다. 운영진 PIN은 점수 입력과 수정을 할 사람에게 알려 주는 번호이고, 마스터 PIN은 본인만 아세요. 마스터 PIN으로도 점수 입력과 수정을 할 수 있습니다.</p><div class="row"><button class="btn small" data-act="pinset">운영진 PIN 변경</button><button class="btn small" data-act="adminset">마스터 PIN 변경</button></div></div>`;
 }
 document.getElementById('sheet').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='pinIn')act('pinok')});
 function softRender(){
@@ -1129,8 +1129,8 @@ function act0(a,b){
     case 'pinopen':pinOpenModal();break;
     case 'pinok':pinCheck();break;
     case 'pinlock':lockNow();setStatus('읽기전용');break;
-    case 'pinset':pwModal('편집 PIN 변경','새 편집 PIN을 정하세요(숫자 4~12자리). 이전 PIN을 쓰던 사람은 다시 입력해야 합니다.',[['pAdm','관리자 PIN'],['pNew','새 편집 PIN'],['pNew2','한 번 더']],'pinsaveE');break;
-    case 'adminset':pwModal('관리자 PIN 변경','관리자 PIN은 편집 PIN을 바꿀 때만 쓰는 본인용 번호입니다.',[['pAdm','현재 관리자 PIN'],['pNew','새 관리자 PIN'],['pNew2','한 번 더']],'pinsaveA');break;
+    case 'pinset':pwModal('운영진 PIN 변경','새 운영진 PIN을 정하세요(숫자 4~12자리). 이전 PIN을 쓰던 사람은 다시 입력해야 합니다.',[['pNew','새 운영진 PIN'],['pNew2','한 번 더']],'pinsaveE');break;
+    case 'adminset':pwModal('마스터 PIN 변경','마스터 PIN은 본인만 쓰는 번호입니다. 바꾸면 이 기기도 새 PIN으로 이어집니다.',[['pNew','새 마스터 PIN'],['pNew2','한 번 더']],'pinsaveA');break;
     case 'pinsaveE':pinChange('edit');break;
     case 'pinsaveA':pinChange('admin');break;
     case 'course':courseModal();break;
