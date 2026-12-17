@@ -1068,6 +1068,7 @@ app.addEventListener('change',e=>{
 
 app.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)act(b.dataset.act,b)});
 document.getElementById('sheet').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)act(b.dataset.act,b)});
+document.getElementById('sheet').addEventListener('change',e=>{const t=e.target;if(t.classList&&t.classList.contains('cmN'))cmSync();if(t.id==='cmName'){const nm=t.value.trim(),L=courseFor(nm);if(L&&!cmNames().length){document.getElementById('cmList').innerHTML=Object.keys(L).map(k=>cmBlk(k,L[k])).join('');cmSync();cmMsg('등록된 코스를 불러왔습니다.')}}});
 document.getElementById('sheet').addEventListener('input',e=>{const d=e.target.dataset;if(d&&(d.h!==undefined||d.hp!==undefined))updateHsum()});
 
 function act(a,b){
@@ -1115,48 +1116,66 @@ function courseTag(ev){
   if(!(ev.course&&ev.c1&&ev.c2))return '';
   return courseOk(ev)?'<span class="tag">코스 파 자동 적용됨</span>':'<span class="tag warn">코스 파 미등록</span>';
 }
+function cmBlk(name,pars){
+  const p=(pars||[]).slice(0,9);while(p.length<9)p.push('');
+  return `<div class="cmBlk" style="border:1px solid var(--line,#d9e4dc);border-radius:10px;padding:10px;margin-top:10px">
+    <div class="row" style="align-items:flex-end"><label style="flex:1;min-width:140px">코스 이름<input class="cmN" value="${esc(name||'')}" placeholder="예: 레이크"></label><button class="btn small" type="button" data-act="cmdel">이 코스 빼기</button></div>
+    <div class="note" style="margin-top:8px">홀별 파 (9홀)</div>
+    <div class="hgrid">${p.map((v,k)=>`<label>${k+1}H<input type="number" inputmode="numeric" min="3" max="6" data-cp="${k}" value="${esc(v)}" style="width:100%;min-width:0;box-sizing:border-box;padding:6px 2px;text-align:center"></label>`).join('')}</div>
+  </div>`;
+}
+function cmBlocksFor(name,ev){
+  const L=courseFor(name),names=L?Object.keys(L):[];
+  if(names.length)return names.map(k=>cmBlk(k,L[k])).join('');
+  return cmBlk(ev.c1||'',ev.pars.slice(0,9))+cmBlk(ev.c2||'',ev.pars.slice(9,18));
+}
 function courseModal(){
-  const ev=curEv(),L=courseFor(ev.course)||{};
-  const a=(ev.c1&&L[ev.c1])||ev.pars.slice(0,9),b=(ev.c2&&L[ev.c2])||ev.pars.slice(9,18);
-  const cell=(k,v)=>`<label>${k+1}H<input type="number" inputmode="numeric" min="3" max="6" data-cp="${k}" value="${esc(v)}"></label>`;
+  const ev=curEv();
   openModal(`<h2>코스 파 등록</h2>
-    <p class="note">골프장과 전반·후반 코스 이름, 홀별 파를 한 번 등록하면 다음부터는 이름만 고르면 파가 자동으로 들어갑니다. 등록한 코스는 모든 대회에서 공통으로 쓰입니다.</p>
-    <div class="row"><label>골프장<input id="cmName" value="${esc(ev.course||'')}" placeholder="예: 남한강CC"></label><label>전반 코스<input id="cmC1" value="${esc(ev.c1||'')}" placeholder="예: 레이크"></label><label>후반 코스<input id="cmC2" value="${esc(ev.c2||'')}" placeholder="예: 힐"></label></div>
-    <div class="note" style="margin-top:10px">전반 9홀</div><div class="hgrid">${a.map((v,k)=>cell(k,v)).join('')}</div>
-    <div class="note" style="margin-top:10px">후반 9홀</div><div class="hgrid">${b.map((v,k)=>cell(k+9,v)).join('')}</div>
+    <p class="note">골프장의 코스를 개수 제한 없이 등록할 수 있습니다(예: 3코스·4코스 골프장). 등록한 코스는 모든 대회에서 공통으로 쓰이고, 대회 화면에서 전반·후반 코스를 고르며 조별로 다른 코스도 고를 수 있습니다.</p>
+    <div class="row"><label>골프장<input id="cmName" value="${esc(ev.course||'')}" placeholder="예: 남한강CC"></label></div>
+    <div id="cmList">${cmBlocksFor(ev.course,ev)}</div>
+    <div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="cmadd">+ 코스 추가</button></div>
+    <div class="note" style="margin-top:14px">이 대회에서 칠 코스</div>
+    <div class="row"><label>전반 코스<select id="cmS1"></select></label><label>후반 코스<select id="cmS2"></select></label></div>
     <div class="row" style="margin-top:12px"><button class="btn primary" data-act="coursesave">저장하고 적용</button><button class="btn" data-act="close">닫기</button></div>
     <div id="cmMsg" class="note" style="margin-top:8px"></div>`);
+  cmSync(ev.c1,ev.c2);
 }
 function cmMsg(t){const el=document.getElementById('cmMsg');if(el)el.textContent=t}
-function cmRead(){
-  return {name:document.getElementById('cmName').value.trim(),c1:document.getElementById('cmC1').value.trim(),c2:document.getElementById('cmC2').value.trim(),
-    inputs:[...document.querySelectorAll('#sheet [data-cp]')]};
+function cmNames(){return [...document.querySelectorAll('#sheet .cmN')].map(el=>el.value.trim()).filter(Boolean)}
+function cmSync(p1,p2){
+  const s1=document.getElementById('cmS1'),s2=document.getElementById('cmS2');if(!s1||!s2)return;
+  const names=[...new Set(cmNames())],v1=p1!==undefined?p1:s1.value,v2=p2!==undefined?p2:s2.value;
+  const opt=(v,def)=>names.map(x=>`<option value="${esc(x)}" ${x===def?'selected':''}>${esc(x)}</option>`).join('');
+  const d1=names.includes(v1)?v1:(names[0]||''),d2=names.includes(v2)&&v2!==d1?v2:(names.find(x=>x!==d1)||'');
+  s1.innerHTML=opt(names,d1);s2.innerHTML=opt(names,d2);
 }
-async function courseAI(){
-  const r=cmRead();
-  if(!r.name||!r.c1||!r.c2){cmMsg('골프장 이름과 전반·후반 코스 이름을 먼저 적어 주세요.');return}
-  cmMsg('찾는 중입니다…');
-  try{
-    const sample=(window.claude&&window.claude.use)?await window.claude.use('sample'):null;
-    if(!sample)throw new Error('이 화면에서는 AI 찾기를 쓸 수 없습니다. 파를 직접 입력해 주세요.');
-    const out=await sample.json('한국 골프장 "'+r.name+'"의 "'+r.c1+'" 코스(9홀)와 "'+r.c2+'" 코스(9홀)의 홀별 파(par)를 알려 주세요. 확실하지 않으면 추측하지 말고 해당 값을 null로 두세요. JSON으로만 답하세요: {"front":[9개 숫자 또는 null],"back":[9개 숫자 또는 null]}',{cache:false});
-    const all=[].concat(Array.isArray(out.front)?out.front:[],Array.isArray(out.back)?out.back:[]);
-    let cnt=0;
-    r.inputs.forEach((el,k)=>{const v=Number(all[k]);if(v>=3&&v<=6){el.value=v;cnt++}});
-    cmMsg(cnt===18?'18홀 모두 찾았습니다. 추정치일 수 있으니 스코어카드와 맞는지 꼭 확인한 뒤 저장하세요.':cnt>0?cnt+'홀만 찾았습니다. 나머지는 직접 입력해 주세요. 찾은 값도 꼭 확인하세요.':'파 정보를 찾지 못했습니다. 직접 입력해 주세요.');
-  }catch(e){cmMsg(e&&e.message?e.message:'찾지 못했습니다. 직접 입력해 주세요.')}
+function cmRead(){
+  const blks=[...document.querySelectorAll('#sheet .cmBlk')].map(b=>({name:b.querySelector('.cmN').value.trim(),
+    pars:[...b.querySelectorAll('[data-cp]')].map(el=>el.value===''?NaN:Math.round(Number(el.value)))}));
+  return {name:document.getElementById('cmName').value.trim(),blks,
+    c1:document.getElementById('cmS1').value,c2:document.getElementById('cmS2').value};
 }
 function courseSave(){
   const r=cmRead();
-  if(!r.name||!r.c1||!r.c2){cmMsg('골프장 이름과 전반·후반 코스 이름을 모두 적어 주세요.');return}
-  if(r.c1===r.c2){cmMsg('전반과 후반 코스 이름은 서로 달라야 합니다.');return}
-  const p=r.inputs.map(el=>Math.round(Number(el.value)));
-  if(p.length!==18||p.some(v=>!(v>=3&&v<=6))){cmMsg('모든 홀의 파를 3~6 사이 숫자로 입력해 주세요.');return}
+  if(!r.name){cmMsg('골프장 이름을 적어 주세요.');return}
+  const used=r.blks.filter(b=>b.name||b.pars.some(v=>!isNaN(v)));
+  if(used.length<2){cmMsg('코스를 2개 이상 등록해 주세요.');return}
+  const seen=new Set(),lib={};
+  for(const b of used){
+    if(!b.name){cmMsg('이름이 없는 코스가 있습니다. 이름을 적거나 그 코스를 빼 주세요.');return}
+    if(seen.has(b.name)){cmMsg('코스 이름이 겹칩니다: '+b.name);return}
+    seen.add(b.name);
+    if(b.pars.length!==9||b.pars.some(v=>!(v>=3&&v<=6))){cmMsg('"'+b.name+'" 코스의 홀별 파를 3~6 사이 숫자 9개로 입력해 주세요.');return}
+    lib[b.name]=b.pars.slice();
+  }
+  if(!r.c1||!r.c2||r.c1===r.c2||!lib[r.c1]||!lib[r.c2]){cmMsg('전반과 후반에 서로 다른 코스를 골라 주세요.');return}
+  const key=Object.keys(courseLib()).find(x=>cNorm(x)===cNorm(r.name))||r.name;
   S.settings.courses=S.settings.courses||{};
-  const o=S.settings.courses[r.name]=S.settings.courses[r.name]||{};
-  o[r.c1]=p.slice(0,9);o[r.c2]=p.slice(9);
+  S.settings.courses[key]=lib;
   persist('settings','main',S.settings);
-  const e=E();e.course=r.name;e.c1=r.c1;e.c2=r.c2;e.pars=p.slice();touch();closeModal();render();
+  const e=E();e.course=r.name;e.c1=r.c1;e.c2=r.c2;e.pars=lib[r.c1].concat(lib[r.c2]);touch();closeModal();render();
 }
 function act0(a,b){
   const ev=()=>E();
@@ -1173,7 +1192,8 @@ function act0(a,b){
     case 'pinsaveE':pinChange('edit');break;
     case 'pinsaveA':pinChange('admin');break;
     case 'course':courseModal();break;
-    case 'courseai':courseAI();break;
+    case 'cmadd':{document.getElementById('cmList').insertAdjacentHTML('beforeend',cmBlk('',[]));cmSync();break}
+    case 'cmdel':{const bl=b.closest('.cmBlk');if(document.querySelectorAll('#sheet .cmBlk').length<=2){cmMsg('코스는 최소 2개가 필요합니다.');break}bl.remove();cmSync();break}
     case 'coursesave':courseSave();break;
     case 'newevok':{
       const date=document.getElementById('nvDate').value,course=document.getElementById('nvCourse').value.trim();
